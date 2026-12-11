@@ -348,4 +348,80 @@ describe('CheckupPreassessmentService', () => {
     expect(result.completedAt).toBeNull();
     expect(result.completedById).toBeNull();
   });
+
+  describe('sotto-aree (owner e assegnazioni su una singola sotto-area)', () => {
+    // Area "a" con due sotto-aree: a_1 e a_2.
+    const subAreaStructure = [
+      {
+        code: 'a',
+        label: 'Area A',
+        sections: [
+          { code: 'a_1', fields: [{ fieldId: 'field_a1', required: true }] },
+          { code: 'a_2', fields: [{ fieldId: 'field_a2', required: true }] },
+        ],
+      },
+    ];
+    const validation = (id: string) => ({ by: { id, name: 'Test', ruolo: 'cliente' }, at: '2026-12-11T10:00:00.000Z' });
+    const giulia = {
+      ...baseUser,
+      id: 'user-giulia',
+      email: 'giulia@example.com',
+      macroAreaAssignments: ['a_1'],
+    } as any;
+    const record = {
+      ...baseRecord,
+      data: {
+        owner_a_email: 'mario@example.com',
+        owner_a_1_email: 'giulia@example.com',
+        field_a1: 'risposta a1',
+        field_a2: 'risposta a2',
+      },
+      naFields: {},
+      userFieldNotes: {},
+      sectionValidations: {},
+    };
+
+    beforeEach(() => {
+      (validationService as any).questionManagementService.getCompleteStructure.mockResolvedValue(subAreaStructure);
+      preassessmentRepository.findOne.mockResolvedValue({ ...record, data: { ...record.data } });
+    });
+
+    it('l\'owner della sola sotto-area valida la sua sezione', async () => {
+      const result = await service.update(giulia, { sectionValidations: { a_1: validation('user-giulia') } });
+      expect(result.sectionValidations).toHaveProperty('a_1');
+    });
+
+    it('l\'owner della sola sotto-area non può validare un\'altra sotto-area', async () => {
+      await expect(service.update({ ...giulia, macroAreaAssignments: ['a_1', 'a_2'] }, {
+        sectionValidations: { a_2: validation('user-giulia') },
+      })).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('chi non è assegnato alla sotto-area non può validarla', async () => {
+      await expect(service.update({ ...giulia, macroAreaAssignments: ['a_2'] }, {
+        sectionValidations: { a_1: validation('user-giulia') },
+      })).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('l\'owner dell\'area intera valida anche le sezioni con un owner di sotto-area', async () => {
+      const mario = { ...baseUser, id: 'user-mario', email: 'mario@example.com', macroAreaAssignments: ['a'] } as any;
+      const result = await service.update(mario, { sectionValidations: { a_1: validation('user-mario') } });
+      expect(result.sectionValidations).toHaveProperty('a_1');
+    });
+
+    it('chi è assegnato solo a una sotto-area salva le risposte di quella sotto-area, non delle altre', async () => {
+      const result = await service.update(giulia, {
+        data: { ...record.data, field_a1: 'nuova a1', field_a2: 'tentativo a2' },
+      });
+      expect(result.data).toMatchObject({ field_a1: 'nuova a1', field_a2: 'risposta a2' });
+    });
+
+    it('il cliente non può cambiare l\'owner di una sotto-area', async () => {
+      const unrestricted = { ...baseUser, email: 'super@example.com', macroAreaAssignments: [], superOwner: true } as any;
+      const result = await service.update(unrestricted, {
+        data: { ...record.data, owner_a_1_email: 'intruso@example.com', owner_a_email: 'intruso@example.com' },
+      });
+      expect(result.data).toMatchObject({ owner_a_1_email: 'giulia@example.com', owner_a_email: 'mario@example.com' });
+    });
+  });
 });

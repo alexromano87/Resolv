@@ -224,3 +224,33 @@ export const updateModel = async (id: string, data: UpdateQuestionModelDto): Pro
 export const deleteModel = async (id: string): Promise<void> => {
   await api.delete(`/admin/checkup/questions/models/${id}`);
 };
+
+// Copia/incolla tra modelli
+
+export type PasteKind = 'area' | 'section' | 'fields';
+
+export interface PasteQuestionsDto {
+  targetModelId: string;
+  kind: PasteKind;
+  /** Id degli elementi copiati (area, sotto-area o domande), nell'ordine voluto. */
+  sourceIds: number[];
+  targetMacroAreaId?: number;
+  targetSectionId?: number;
+  /** Posizione di inserimento (0 = in testa); gli elementi successivi scalano. */
+  position: number;
+  /** field_Id scelto per ogni domanda copiata, per id della domanda di origine. */
+  fieldIds: Record<string, string>;
+}
+
+export const pasteItems = async (data: PasteQuestionsDto): Promise<{ kind: PasteKind }> => {
+  return api.post('/admin/checkup/questions/paste', data);
+};
+
+export const getModelUsage = async (modelId: string): Promise<{ sublicenze: number; clienti: number }> => {
+  return api.get(`/admin/checkup/questions/models/${modelId}/usage`);
+};
+
+/** Tutti i field_Id esistenti: devono essere unici su tutti i modelli. */
+export const getAllFieldIds = async (): Promise<string[]> => {
+  return api.get('/admin/checkup/questions/field-ids');
+};

@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { QuestionMacroArea } from '../entities/question-macro-area.entity';
 import { QuestionSection } from '../entities/question-section.entity';
 import { QuestionField } from '../entities/question-field.entity';
@@ -14,6 +14,7 @@ import {
   UpdateSectionDto,
   CreateFieldDto,
   UpdateFieldDto,
+  PasteQuestionsDto,
 } from '../dto/question-management.dto';
 import { ImportMacroInput, DEFAULT_MACRO_COLORS } from '../common/question-model-structure';
 
@@ -600,6 +601,216 @@ export class QuestionManagementService {
   }
 
   // ==================== COMPLETE STRUCTURE ====================
+
+  // ==================== COPIA / INCOLLA ====================
+
+  /**
+   * Incolla nel modello di arrivo una copia di un'area, di una sotto-area o di
+   * una serie di domande, alla posizione indicata: gli elementi successivi
+   * scalano di una posizione. I codici interni degli elementi esistenti non
+   * cambiano (risposte, validazioni e owner dei clienti restano collegati),
+   * cambia solo l'ordine e quindi la numerazione mostrata (D2 → D3).
+   * Tutto avviene in una transazione: o si incolla tutto o niente.
+   */
+  async pasteItems(dto: PasteQuestionsDto) {
+    return this.modelRepo.manager.transaction(async (em) => {
+      const modelRepo = em.getRepository(QuestionModel);
+      const macroRepo = em.getRepository(QuestionMacroArea);
+      const sectionRepo = em.getRepository(QuestionSection);
+      const fieldRepo = em.getRepository(QuestionField);
+
+      const model = await modelRepo.findOne({ where: { id: dto.targetModelId } });
+      if (!model) throw new NotFoundException('Modello di arrivo non trovato');
+
+      // ── Elementi di origine (sempre riletti dal database) ──────────────────
+      let sourceMacro: QuestionMacroArea | null = null;
+      let sourceSection: QuestionSection | null = null;
+      let sourceFields: QuestionField[] = [];
+      if (dto.kind === 'area') {
+        if (dto.sourceIds.length !== 1) throw new BadRequestException('Si può incollare un\'area alla volta');
+        sourceMacro = await macroRepo.findOne({ where: { id: dto.sourceIds[0] }, relations: ['sections', 'sections.fields'] });
+        if (!sourceMacro) throw new NotFoundException('Area di origine non trovata');
+        sourceFields = this.sortBy(sourceMacro.sections || []).flatMap((s) => this.sortBy(s.fields || []));
+      } else if (dto.kind === 'section') {
+        if (dto.sourceIds.length !== 1) throw new BadRequestException('Si può incollare una sotto-area alla volta');
+        sourceSection = await sectionRepo.findOne({ where: { id: dto.sourceIds[0] }, relations: ['fields'] });
+        if (!sourceSection) throw new NotFoundException('Sotto-area di origine non trovata');
+        sourceFields = this.sortBy(sourceSection.fields || []);
+      } else {
+        const found = await fieldRepo.find({ where: { id: In(dto.sourceIds) } });
+        if (found.length !== new Set(dto.sourceIds).size) throw new NotFoundException('Una o più domande di origine non esistono più');
+        const byId = new Map(found.map((f) => [f.id, f]));
+        sourceFields = Array.from(new Set(dto.sourceIds)).map((id) => byId.get(id)!);
+      }
+
+      const newFieldIds = await this.validatePastedFieldIds(fieldRepo, sourceFields, dto.fieldIds);
+
+      const copyField = (field: QuestionField, sectionId: number, sortOrder: number) =>
+        fieldRepo.save(fieldRepo.create({
+          sectionId,
+          fieldId: newFieldIds.get(field.id)!,
+          label: field.label,
+          type: field.type,
+          options: field.options,
+          required: field.required,
+          help: field.help,
+          allowDocuments: field.allowDocuments,
+          weight: field.weight,
+          sortOrder,
+        }));
+
+      // ── Inserimento ─────────────────────────────────────────────────────────
+      if (dto.kind === 'area') {
+        const siblings = await macroRepo.find({ where: { modelId: model.id }, order: { sortOrder: 'ASC', id: 'ASC' } });
+        const code = await this.allocateCode(macroRepo, 10, (i) =>
+          `${this.sanitizeCode(model.code) || 'm'}_${this.lastLetter(sourceMacro!.code)}${i ? i : ''}`);
+        const macro = await macroRepo.save(macroRepo.create({
+          modelId: model.id,
+          code,
+          label: sourceMacro!.label,
+          color: sourceMacro!.color,
+          sortOrder: 0,
+        }));
+        await this.reorder(macroRepo, siblings, macro, dto.position, 0);
+        let sectionIndex = 0;
+        for (const s of this.sortBy(sourceMacro!.sections || [])) {
+          sectionIndex += 1;
+          const section = await sectionRepo.save(sectionRepo.create({
+            macroAreaId: macro.id,
+            code: await this.allocateSectionCode(sectionRepo, macro.code, sectionIndex),
+            title: s.title,
+            description: s.description,
+            sortOrder: sectionIndex - 1,
+          }));
+          let i = 0;
+          for (const f of this.sortBy(s.fields || [])) await copyField(f, section.id, i++);
+        }
+        return { kind: dto.kind, macroAreaId: macro.id };
+      }
+
+      if (dto.kind === 'section') {
+        const target = await macroRepo.findOne({ where: { id: dto.targetMacroAreaId, modelId: model.id } });
+        if (!target) throw new BadRequestException('Scegli l\'area del modello di arrivo in cui incollare la sotto-area');
+        const siblings = await sectionRepo.find({ where: { macroAreaId: target.id }, order: { sortOrder: 'ASC', id: 'ASC' } });
+        const base = siblings.length ? Math.min(...siblings.map((s) => s.sortOrder)) : 0;
+        const section = await sectionRepo.save(sectionRepo.create({
+          macroAreaId: target.id,
+          code: await this.allocateSectionCode(sectionRepo, target.code, siblings.length + 1),
+          title: sourceSection!.title,
+          description: sourceSection!.description,
+          sortOrder: base,
+        }));
+        await this.reorder(sectionRepo, siblings, section, dto.position, base);
+        let i = 0;
+        for (const f of sourceFields) await copyField(f, section.id, i++);
+        return { kind: dto.kind, sectionId: section.id };
+      }
+
+      const targetSection = await sectionRepo.findOne({ where: { id: dto.targetSectionId }, relations: ['macroArea'] });
+      if (!targetSection || targetSection.macroArea?.modelId !== model.id) {
+        throw new BadRequestException('Scegli la sotto-area del modello di arrivo in cui incollare le domande');
+      }
+      const siblings = await fieldRepo.find({ where: { sectionId: targetSection.id }, order: { sortOrder: 'ASC', id: 'ASC' } });
+      const pasted: QuestionField[] = [];
+      for (const f of sourceFields) pasted.push(await copyField(f, targetSection.id, 0));
+      const ordered = [...siblings];
+      ordered.splice(Math.min(dto.position, siblings.length), 0, ...pasted);
+      await this.saveOrder(fieldRepo, ordered, 0);
+      return { kind: dto.kind, sectionId: targetSection.id, fieldIds: pasted.map((f) => f.fieldId) };
+    });
+  }
+
+  /** Tutti i field_Id esistenti: il database li vuole unici su TUTTI i modelli. */
+  async listAllFieldIds(): Promise<string[]> {
+    const rows: Array<{ fieldId: string }> = await this.fieldRepo
+      .createQueryBuilder('f')
+      .select('f.fieldId', 'fieldId')
+      .getRawMany();
+    return rows.map((r) => r.fieldId);
+  }
+
+  /** Controlla i field_Id scelti: formato, unici tra loro e in tutti i modelli (indice unico nel DB). */
+  private async validatePastedFieldIds(
+    fieldRepo: Repository<QuestionField>,
+    sourceFields: QuestionField[],
+    requested: Record<string, string>,
+  ): Promise<Map<number, string>> {
+    const rows: Array<{ fieldId: string }> = await fieldRepo
+      .createQueryBuilder('f')
+      .select('f.fieldId', 'fieldId')
+      .getRawMany();
+    const used = new Set(rows.map((r) => r.fieldId.toLowerCase()));
+    const chosen = new Map<number, string>();
+    const errors: string[] = [];
+    for (const field of sourceFields) {
+      const value = (requested?.[String(field.id)] || '').trim();
+      const name = `"${field.label}"`;
+      if (!value) errors.push(`${name}: field_Id mancante.`);
+      else if (!/^[A-Za-z0-9_]+$/.test(value)) errors.push(`${name}: "${value}" può contenere solo lettere, numeri e _.`);
+      else if (value.length > 100) errors.push(`${name}: field_Id troppo lungo (max 100 caratteri).`);
+      else if (used.has(value.toLowerCase())) errors.push(`${name}: "${value}" è già usato (in questo o in un altro modello) oppure ripetuto.`);
+      else {
+        used.add(value.toLowerCase());
+        chosen.set(field.id, value);
+      }
+    }
+    if (errors.length) throw new BadRequestException(`field_Id non validi: ${errors.join(' ')}`);
+    return chosen;
+  }
+
+  /** Inserisce `item` alla posizione indicata e rinumera l'ordine dei fratelli. */
+  private async reorder<T extends { id: number; sortOrder: number }>(
+    repo: Repository<T>,
+    siblings: T[],
+    item: T,
+    position: number,
+    base: number,
+  ) {
+    const ordered = siblings.filter((s) => s.id !== item.id);
+    ordered.splice(Math.min(position, ordered.length), 0, item);
+    await this.saveOrder(repo, ordered, base);
+  }
+
+  private async saveOrder<T extends { id: number; sortOrder: number }>(repo: Repository<T>, ordered: T[], base: number) {
+    for (let i = 0; i < ordered.length; i += 1) {
+      if (ordered[i].sortOrder !== base + i) {
+        ordered[i].sortOrder = base + i;
+        await repo.save(ordered[i] as any);
+      }
+    }
+  }
+
+  private sortBy<T extends { sortOrder: number; id: number }>(items: T[]): T[] {
+    return [...items].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+  }
+
+  private lastLetter(code: string): string {
+    const letters = (code || '').toLowerCase().match(/[a-z]/g);
+    return letters ? letters[letters.length - 1] : 'x';
+  }
+
+  /** Primo codice libero tra i candidati (controllato nella stessa transazione). */
+  private async allocateCode<T extends { code: string }>(
+    repo: Repository<T>,
+    maxLength: number,
+    candidate: (attempt: number) => string,
+  ): Promise<string> {
+    for (let attempt = 0; attempt < 1000; attempt += 1) {
+      const raw = candidate(attempt);
+      const code = raw.length <= maxLength ? raw : raw.slice(raw.length - maxLength);
+      if (!(await repo.findOne({ where: { code } as any }))) return code;
+    }
+    throw new ConflictException('Impossibile generare un codice univoco');
+  }
+
+  /** Codice sotto-area <codice area>_<n> (colonna varchar(20)). */
+  private allocateSectionCode(sectionRepo: Repository<QuestionSection>, macroCode: string, startNumber: number) {
+    const maxLength = 20;
+    return this.allocateCode(sectionRepo, maxLength, (attempt) => {
+      const suffix = `_${startNumber + attempt}`;
+      return `${macroCode.slice(0, maxLength - suffix.length)}${suffix}`;
+    });
+  }
 
   async getCompleteStructure(modelId?: string) {
     const macroAreas = await this.macroAreaRepo.find({

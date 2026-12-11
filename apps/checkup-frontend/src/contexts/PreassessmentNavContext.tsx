@@ -4,7 +4,7 @@ import type { SectionSpec } from '../data/preassessment';
 
 export interface SectionStat { done: number; total: number; na: number; }
 export interface MacroValidationEntry { by: { id: string; name: string; ruolo: string }; at: string; }
-export interface GroupedMacro { id: string; label: string; color: string; sections: SectionSpec[]; }
+export interface GroupedMacro { id: string; label: string; color: string; displayRef?: string; sections: SectionSpec[]; }
 
 export interface PreassessmentNavState {
   grouped: GroupedMacro[];

@@ -198,3 +198,13 @@ label:has(+ div select[required])::after {
   content: ' *';
   color: #ef4444;
 }
+
+/*
+ * Tabelle responsive: il contenitore diretto di una tabella scorre in orizzontale
+ * quando la finestra è stretta (o la pagina è zoomata), invece di tagliare le
+ * colonne a destra (es. i bottoni azione). Vale anche per i contenitori che hanno
+ * `overflow-hidden` per arrotondare gli angoli: lo scroll mantiene il ritaglio.
+ */
+div:has(> table) {
+  overflow-x: auto !important;
+}

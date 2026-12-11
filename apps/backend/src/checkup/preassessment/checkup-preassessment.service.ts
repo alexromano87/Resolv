@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository, In, Not, IsNull } from 'typeorm';
 import { CheckupPreassessment } from './checkup-preassessment.entity';
 import { CheckupPreassessmentStatus } from './checkup-preassessment-status.enum';
-import { CheckupPreassessmentValidationService, OWNER_EMAIL_FIELDS } from './checkup-preassessment-validation.service';
+import { CheckupPreassessmentValidationService, isOwnerEmailFieldKey } from './checkup-preassessment-validation.service';
 import { UpdatePreassessmentDto } from './dto/update-preassessment.dto';
 import { CheckupCurrentUserData } from '../auth/checkup-current-user.decorator';
 import { CheckupUser } from '../users/checkup-user.entity';
@@ -16,8 +16,10 @@ import { CheckupPreassessmentNotificationsService } from './checkup-preassessmen
 import { CheckupPreassessmentRenderService } from './checkup-preassessment-render.service';
 import { CheckupNotificationsService } from '../notifications/checkup-notifications.service';
 
+// Campi email owner, di area o di sotto-area: decidono chi può validare,
+// quindi il cliente non può modificarli.
 function isOwnerEmailField(fieldId: string) {
-  return OWNER_EMAIL_FIELDS.has(fieldId) || /(^|_)owner_[a-z]_email$/.test(fieldId);
+  return isOwnerEmailFieldKey(fieldId);
 }
 
 @Injectable()
@@ -202,6 +204,7 @@ export class CheckupPreassessmentService {
     const allowedClientMacros = assignedMacroAreas.length > 0 ? new Set(assignedMacroAreas) : null;
     let sectionMeta: Map<string, { macroId: string; requiredFields: string[] }> | null = null;
     let fieldToMacro: Map<string, string> | null = null;
+    let fieldToSection: Map<string, string> | undefined;
 
     if (
       user.ruolo === 'cliente' &&
@@ -213,16 +216,17 @@ export class CheckupPreassessmentService {
       const structureMeta = await vs.getStructureMetaByModel(modelId);
       sectionMeta = structureMeta.sectionMeta;
       fieldToMacro = structureMeta.fieldToMacro;
+      fieldToSection = structureMeta.fieldToSection;
     }
 
     const nextData = user.ruolo === 'cliente' && fieldToMacro
-      ? vs.mergeAllowedFieldValues(record.data || {}, dto.data, fieldToMacro, allowedClientMacros)
+      ? vs.mergeAllowedFieldValues(record.data || {}, dto.data, fieldToMacro, allowedClientMacros, fieldToSection)
       : dto.data;
     const nextNaFields = user.ruolo === 'cliente' && fieldToMacro
-      ? vs.mergeAllowedFieldValues(record.naFields || {}, dto.naFields, fieldToMacro, allowedClientMacros)
+      ? vs.mergeAllowedFieldValues(record.naFields || {}, dto.naFields, fieldToMacro, allowedClientMacros, fieldToSection)
       : dto.naFields;
     const nextUserFieldNotes = user.ruolo === 'cliente' && fieldToMacro
-      ? vs.mergeAllowedFieldValues(record.userFieldNotes || {}, dto.userFieldNotes, fieldToMacro, allowedClientMacros)
+      ? vs.mergeAllowedFieldValues(record.userFieldNotes || {}, dto.userFieldNotes, fieldToMacro, allowedClientMacros, fieldToSection)
       : dto.userFieldNotes;
 
     const changedClientNoteFieldIds = user.ruolo === 'cliente' && nextUserFieldNotes !== undefined
@@ -290,11 +294,11 @@ export class CheckupPreassessmentService {
         if (JSON.stringify(prev[key]) === JSON.stringify(next[key])) continue;
         const meta = sectionMeta.get(key);
         if (!meta) throw new NotFoundException('Sezione non trovata per la validazione');
-        if (allowedClientMacros && !allowedClientMacros.has(meta.macroId)) {
-          this.logger.warn(`Section validation denied for user ${user.id}: not assigned to macro ${meta.macroId}`);
+        if (!vs.isScopeAllowed(allowedClientMacros, meta.macroId, key)) {
+          this.logger.warn(`Section validation denied for user ${user.id}: not assigned to section ${key}`);
           throw new ForbiddenException('Utente non assegnato alla macro area');
         }
-        if (!vs.isOwnerForMacro(recordForOwnerCheck, user, meta.macroId)) {
+        if (!vs.isOwnerForSection(recordForOwnerCheck, user, key, meta.macroId)) {
           this.logger.warn(`Section validation denied for user ${user.id}: not owner of macro ${meta.macroId}`);
           throw new ForbiddenException('Solo l\'owner può validare la sezione');
         }

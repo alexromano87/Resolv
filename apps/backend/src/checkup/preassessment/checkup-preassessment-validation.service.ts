@@ -33,11 +33,21 @@ export function getMacroCodePrefix(macroId: string): string {
   return base === macroId ? '' : macroId.slice(0, -(base.length + 1));
 }
 
-export function getOwnerEmailFieldForMacro(macroId: string): string | undefined {
+/**
+ * Campo email owner di un'area (owner_b_email, con prefisso di modello
+ * m231_owner_b_email) o di una sotto-area (owner_b_1_email).
+ */
+export function getOwnerEmailFieldForMacro(macroId: string): string {
   const base = getBaseMacroCode(macroId);
   const field = OWNER_EMAIL_BY_MACRO[base];
+  if (!field) return `owner_${macroId}_email`;
   const prefix = getMacroCodePrefix(macroId);
-  return field && prefix ? `${prefix}_${field}` : field;
+  return prefix ? `${prefix}_${field}` : field;
+}
+
+/** True per qualunque campo email owner, di area o di sotto-area. */
+export function isOwnerEmailFieldKey(fieldId: string): boolean {
+  return /(^|_)owner_[a-z0-9_]+_email$/i.test(fieldId);
 }
 
 export interface SectionMeta {
@@ -52,6 +62,8 @@ export interface SectionMeta {
 export interface StructureMeta {
   sectionMeta: Map<string, SectionMeta>;
   fieldToMacro: Map<string, string>;
+  /** Campo → codice della sotto-area (sezione) che lo contiene. */
+  fieldToSection: Map<string, string>;
 }
 
 @Injectable()
@@ -85,9 +97,30 @@ export class CheckupPreassessmentValidationService {
   isOwnerForMacro(record: CheckupPreassessment, user: CheckupCurrentUserData, macroId: string): boolean {
     if (user.ruolo !== 'cliente') return false;
     const field = getOwnerEmailFieldForMacro(macroId);
-    if (!field) return false;
     const ownerEmail = (record.data?.[field] || '').trim().toLowerCase();
     return ownerEmail !== '' && ownerEmail === user.email.toLowerCase();
+  }
+
+  /**
+   * Owner di una sezione: owner della sotto-area stessa oppure dell'area intera
+   * che la contiene.
+   */
+  isOwnerForSection(
+    record: CheckupPreassessment,
+    user: CheckupCurrentUserData,
+    sectionCode: string,
+    macroId: string,
+  ): boolean {
+    return this.isOwnerForMacro(record, user, sectionCode) || this.isOwnerForMacro(record, user, macroId);
+  }
+
+  /**
+   * True se le assegnazioni consentono di lavorare sull'area, o sulla singola
+   * sotto-area quando è indicata. `null` significa nessuna restrizione.
+   */
+  isScopeAllowed(allowed: Set<string> | null, macroId: string, sectionCode?: string | null): boolean {
+    if (!allowed) return true;
+    return allowed.has(macroId) || Boolean(sectionCode && allowed.has(sectionCode));
   }
 
   // ── Array/set utilities ────────────────────────────────────────────────────
@@ -108,14 +141,16 @@ export class CheckupPreassessmentValidationService {
 
   /**
    * Merges field values from `incoming` into `existing`, but only for fields
-   * that belong to an allowed macro area.  If `allowedMacros` is null, all
-   * fields are allowed (no restriction).
+   * that belong to an allowed macro area, or to an allowed sub-area when
+   * `fieldToSection` is given.  If `allowedMacros` is null, all fields are
+   * allowed (no restriction).
    */
   mergeAllowedFieldValues<T extends string | boolean>(
     existing: Record<string, T> | null | undefined,
     incoming: Record<string, T> | undefined,
     fieldToMacro: Map<string, string>,
     allowedMacros: Set<string> | null,
+    fieldToSection?: Map<string, string>,
   ): Record<string, T> | undefined {
     if (incoming === undefined) return undefined;
     if (!allowedMacros) return incoming;
@@ -123,7 +158,7 @@ export class CheckupPreassessmentValidationService {
     const merged = { ...(existing || {}) };
     Object.entries(incoming).forEach(([fieldId, value]) => {
       const macroId = fieldToMacro.get(fieldId);
-      if (macroId && allowedMacros.has(macroId)) {
+      if (macroId && this.isScopeAllowed(allowedMacros, macroId, fieldToSection?.get(fieldId))) {
         merged[fieldId] = value;
       }
     });
@@ -217,6 +252,7 @@ export class CheckupPreassessmentValidationService {
     const structure = await this.questionManagementService.getCompleteStructure(modelId);
     const sectionMeta = new Map<string, SectionMeta>();
     const fieldToMacro = new Map<string, string>();
+    const fieldToSection = new Map<string, string>();
 
     structure.forEach((macro) => {
       (macro.sections || []).forEach((section) => {
@@ -226,10 +262,11 @@ export class CheckupPreassessmentValidationService {
         });
         (section.fields || []).forEach((field) => {
           fieldToMacro.set(field.fieldId, macro.code);
+          fieldToSection.set(field.fieldId, section.code);
         });
       });
     });
 
-    return { sectionMeta, fieldToMacro };
+    return { sectionMeta, fieldToMacro, fieldToSection };
   }
 }

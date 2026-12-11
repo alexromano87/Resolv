@@ -1093,7 +1093,7 @@ export function CheckupAppLayout({ children }: CheckupAppLayoutProps) {
                               className="flex w-full items-center justify-between gap-2 px-2 text-left text-[10px] font-semibold uppercase tracking-[0.25em] text-slate-400"
                             >
                               <span className="min-w-0 flex-1 text-left">
-                                {`${getMacroReference(g.id)} - ${stripMacroPrefix(g.label)}`}
+                                {`${g.displayRef || getMacroReference(g.id)} - ${stripMacroPrefix(g.label)}`}
                               </span>
                               <ChevronDown className={`h-3 w-3 flex-shrink-0 text-slate-500 transition ${collapsed[g.id] ? '-rotate-90' : ''}`} />
                             </button>
@@ -1105,7 +1105,8 @@ export function CheckupAppLayout({ children }: CheckupAppLayoutProps) {
                               const total = stat?.total ?? 0;
                               const na = stat?.na ?? 0;
                               const isValidated = !!navState.macroValidations[s.macro];
-                              const sectionNum = getSectionReference(s.id, g.id, sIdx);
+                              // Numerazione per posizione, come nella pagina del questionario e nel PDF.
+                              const sectionNum = g.displayRef ? `${g.displayRef}.${sIdx + 1}` : getSectionReference(s.id, g.id, sIdx);
                               return (
                                 <button
                                   key={s.id}

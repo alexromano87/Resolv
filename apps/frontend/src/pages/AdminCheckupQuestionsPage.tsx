@@ -9,6 +9,8 @@ import {
   ChevronDown,
   ChevronRight,
   HelpCircle,
+  Copy,
+  ClipboardPaste,
 } from 'lucide-react';
 import { BodyPortal } from '../components/ui/BodyPortal';
 import { CustomSelect } from '../components/ui/CustomSelect';
@@ -25,6 +27,20 @@ import type {
   CreateFieldDto,
   UpdateFieldDto,
 } from '../api/checkupQuestions';
+import {
+  clipboardFromFields,
+  clipboardFromMacro,
+  clipboardFromSection,
+  letterFor,
+  loadClipboard,
+  saveClipboard,
+  sectionRef,
+  stripMacroLetter,
+  stripSectionNumber,
+  type ClipboardField,
+  type QuestionClipboard,
+} from '../features/checkupQuestions/clipboard';
+import { QuestionPasteDialog } from '../features/checkupQuestions/QuestionPasteDialog';
 
 type EditMode = 'macro' | 'section' | 'field' | null;
 
@@ -35,7 +51,7 @@ interface EditState {
 }
 
 export default function AdminCheckupQuestionsPage() {
-  const { error: toastError } = useToast();
+  const { error: toastError, success } = useToast();
   const [models, setModels] = useState<questionApi.QuestionModel[]>([]);
   const [selectedModelId, setSelectedModelId] = useState<string>('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -47,6 +63,11 @@ export default function AdminCheckupQuestionsPage() {
   const [expandedSections, setExpandedSections] = useState<Set<number>>(new Set());
 
   const [editState, setEditState] = useState<EditState>({ mode: null, id: null, isNew: false });
+
+  // Copia/incolla tra modelli
+  const [clipboard, setClipboardState] = useState<QuestionClipboard | null>(() => loadClipboard());
+  const [selectedFieldIds, setSelectedFieldIds] = useState<Set<number>>(new Set());
+  const [pasteTarget, setPasteTarget] = useState<{ macroId?: number; sectionId?: number } | null>(null);
 
   // Form states
   const [macroForm, setMacroForm] = useState<Partial<MacroArea>>({});
@@ -135,6 +156,70 @@ export default function AdminCheckupQuestionsPage() {
       })
       .filter(Boolean) as MacroArea[];
   }, [macroAreas, searchTerm]);
+
+  // Posizioni sulla struttura completa (non filtrata): danno la numerazione A, B… e D.1, D.2…
+  const positions = useMemo(() => {
+    const macroIndex = new Map<number, number>();
+    const sectionIndex = new Map<number, number>();
+    macroAreas.forEach((macro, mi) => {
+      macroIndex.set(macro.id, mi);
+      (macro.sections || []).forEach((section, si) => sectionIndex.set(section.id, si));
+    });
+    return { macroIndex, sectionIndex };
+  }, [macroAreas]);
+
+  const selectedModel = models.find((m) => m.id === selectedModelId);
+
+  const setClipboard = (value: QuestionClipboard | null, message?: string) => {
+    setClipboardState(value);
+    saveClipboard(value);
+    if (message) success(message);
+  };
+
+  const copyMacro = (macro: MacroArea) => {
+    if (!selectedModel) return;
+    const value = clipboardFromMacro(selectedModel, macro, positions.macroIndex.get(macro.id) ?? 0);
+    setClipboard(value, `${value.title} copiata: aprila nel modello di arrivo e incolla`);
+  };
+
+  const copySection = (macro: MacroArea, section: Section) => {
+    if (!selectedModel) return;
+    const value = clipboardFromSection(
+      selectedModel,
+      section,
+      positions.macroIndex.get(macro.id) ?? 0,
+      positions.sectionIndex.get(section.id) ?? 0,
+    );
+    setClipboard(value, `${value.title} copiata: scegli l'area di arrivo e incolla`);
+  };
+
+  const copySelectedFields = () => {
+    if (!selectedModel || selectedFieldIds.size === 0) return;
+    const fields: ClipboardField[] = macroAreas.flatMap((macro) =>
+      (macro.sections || []).flatMap((section) =>
+        (section.fields || [])
+          .filter((field) => selectedFieldIds.has(field.id))
+          .map((field) => ({ id: field.id, fieldId: field.fieldId, label: field.label, sectionTitle: stripSectionNumber(section.title) })),
+      ),
+    );
+    setClipboard(clipboardFromFields(selectedModel, fields), `${fields.length === 1 ? 'Domanda copiata' : `${fields.length} domande copiate`}: scegli la sotto-area di arrivo e incolla`);
+    setSelectedFieldIds(new Set());
+  };
+
+  const toggleFieldSelection = (id: number) => {
+    setSelectedFieldIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handlePasted = async () => {
+    setPasteTarget(null);
+    success('Incollato');
+    if (selectedModelId) await loadData(selectedModelId);
+  };
 
   const loadModels = async () => {
     try {
@@ -473,6 +558,15 @@ export default function AdminCheckupQuestionsPage() {
               searchPlaceholder="Cerca modello..."
             />
           </div>
+          {clipboard?.kind === 'area' && selectedModelId && (
+            <button
+              onClick={() => setPasteTarget({})}
+              className="flex items-center gap-2 px-4 py-2 border border-indigo-200 bg-indigo-50 text-indigo-700 rounded-lg hover:bg-indigo-100"
+            >
+              <ClipboardPaste size={20} />
+              Incolla area
+            </button>
+          )}
           <button
             onClick={() => startEditMacro()}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
@@ -494,6 +588,56 @@ export default function AdminCheckupQuestionsPage() {
           />
         </div>
       </div>
+
+      {(clipboard || selectedFieldIds.size > 0) && (
+        <div className="mb-6 flex flex-col gap-2 rounded-lg border border-indigo-100 bg-indigo-50/60 px-4 py-3 text-sm md:flex-row md:items-center md:justify-between">
+          {clipboard ? (
+            <div className="text-slate-700">
+              <span className="font-semibold text-indigo-800">Negli appunti:</span> {clipboard.title}
+              {clipboard.fields.length > 0 && clipboard.kind !== 'fields' && ` (${clipboard.fields.length} domande)`} · dal modello "
+              {clipboard.sourceModelLabel}" ·{' '}
+              <span className="text-slate-500">
+                {clipboard.kind === 'area'
+                  ? 'incolla con "Incolla area" in alto'
+                  : clipboard.kind === 'section'
+                    ? 'incolla con l\'icona sulla riga dell\'area di arrivo'
+                    : 'incolla con l\'icona sulla riga della sotto-area di arrivo'}
+              </span>
+            </div>
+          ) : (
+            <div />
+          )}
+          <div className="flex flex-wrap gap-2">
+            {selectedFieldIds.size > 0 && (
+              <>
+                <button onClick={copySelectedFields} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
+                  <Copy size={14} /> Copia {selectedFieldIds.size} {selectedFieldIds.size === 1 ? 'domanda selezionata' : 'domande selezionate'}
+                </button>
+                <button onClick={() => setSelectedFieldIds(new Set())} className="rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100">
+                  Annulla selezione
+                </button>
+              </>
+            )}
+            {clipboard && (
+              <button onClick={() => setClipboard(null)} className="rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100">
+                Svuota appunti
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {pasteTarget && clipboard && selectedModel && (
+        <QuestionPasteDialog
+          clipboard={clipboard}
+          targetModel={selectedModel}
+          macroAreas={macroAreas}
+          initialMacroId={pasteTarget.macroId}
+          initialSectionId={pasteTarget.sectionId}
+          onClose={() => setPasteTarget(null)}
+          onPasted={handlePasted}
+        />
+      )}
 
       {/* Confirmation Modal - Above everything */}
       {confirmModal.show && (
@@ -794,13 +938,31 @@ export default function AdminCheckupQuestionsPage() {
                   className="w-4 h-4 rounded"
                   style={{ backgroundColor: macro.color }}
                 />
-                <span className="font-bold">{macro.label}</span>
+                <span className="font-bold">
+                  {letterFor(positions.macroIndex.get(macro.id) ?? 0)} - {stripMacroLetter(macro.label)}
+                </span>
                 <span className="text-sm text-gray-500">({macro.code})</span>
                 <span className="text-sm text-gray-500">
                   {macro.sections?.length || 0} sezioni
                 </span>
               </div>
               <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
+                {clipboard?.kind === 'section' && (
+                  <button
+                    onClick={() => setPasteTarget({ macroId: macro.id })}
+                    className="p-2 text-indigo-600 hover:bg-indigo-50 rounded"
+                    title="Incolla qui la sotto-area copiata"
+                  >
+                    <ClipboardPaste size={18} />
+                  </button>
+                )}
+                <button
+                  onClick={() => copyMacro(macro)}
+                  className="p-2 text-slate-600 hover:bg-slate-100 rounded"
+                  title="Copia l'area (con sotto-aree e domande)"
+                >
+                  <Copy size={18} />
+                </button>
                 <button
                   onClick={() => startEditMacro(macro)}
                   className="p-2 text-blue-600 hover:bg-blue-50 rounded"
@@ -841,13 +1003,31 @@ export default function AdminCheckupQuestionsPage() {
                             <ChevronRight size={18} />
                           )}
                           <FileText size={18} className="text-gray-600" />
-                          <span className="font-medium">{section.title}</span>
+                          <span className="font-medium">
+                            {sectionRef(positions.macroIndex.get(macro.id) ?? 0, positions.sectionIndex.get(section.id) ?? 0)} - {stripSectionNumber(section.title)}
+                          </span>
                           <span className="text-sm text-gray-500">({section.code})</span>
                           <span className="text-sm text-gray-500">
                             {section.fields?.length || 0} campi
                           </span>
                         </div>
                         <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
+                          {clipboard?.kind === 'fields' && (
+                            <button
+                              onClick={() => setPasteTarget({ sectionId: section.id })}
+                              className="p-1 text-indigo-600 hover:bg-indigo-50 rounded"
+                              title="Incolla qui le domande copiate"
+                            >
+                              <ClipboardPaste size={16} />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => copySection(macro, section)}
+                            className="p-1 text-slate-600 hover:bg-slate-100 rounded"
+                            title="Copia la sotto-area (con le sue domande)"
+                          >
+                            <Copy size={16} />
+                          </button>
                           <button
                             onClick={() => startEditSection(macro.id, section)}
                             className="p-1 text-blue-600 hover:bg-blue-50 rounded"
@@ -884,6 +1064,13 @@ export default function AdminCheckupQuestionsPage() {
                                 className="p-3 border border-gray-200 rounded bg-gray-50 hover:bg-gray-100"
                               >
                                 <div className="flex items-start justify-between">
+                                  <input
+                                    type="checkbox"
+                                    className="mr-3 mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600"
+                                    checked={selectedFieldIds.has(field.id)}
+                                    onChange={() => toggleFieldSelection(field.id)}
+                                    aria-label={`Seleziona la domanda ${field.label} per copiarla`}
+                                  />
                                   <div className="flex-1">
                                     <div className="flex items-center gap-2">
                                       <span className="font-medium">{field.label}</span>

@@ -4,6 +4,7 @@ import {
   OWNER_EMAIL_BY_MACRO,
   OWNER_EMAIL_FIELDS,
   getOwnerEmailFieldForMacro,
+  isOwnerEmailFieldKey,
 } from './checkup-preassessment-validation.service';
 import { QuestionManagementService } from '../services/question-management.service';
 
@@ -113,6 +114,11 @@ describe('CheckupPreassessmentValidationService', () => {
       expect(getOwnerEmailFieldForMacro('m231_a')).toBe('m231_owner_a_email');
       expect(getOwnerEmailFieldForMacro('m231_l')).toBe('m231_owner_l_email');
     });
+
+    it('restituisce il campo della sotto-area (owner_<sotto-area>_email)', () => {
+      expect(getOwnerEmailFieldForMacro('b_1')).toBe('owner_b_1_email');
+      expect(getOwnerEmailFieldForMacro('a')).toBe('owner_a_email');
+    });
   });
 
   // ── isOwnerMacroArea ────────────────────────────────────────────────────────
@@ -216,6 +222,55 @@ describe('CheckupPreassessmentValidationService', () => {
     });
   });
 
+  describe('isOwnerEmailFieldKey()', () => {
+    it('protegge i campi email owner di area e di sotto-area', () => {
+      expect(isOwnerEmailFieldKey('owner_a_email')).toBe(true);
+      expect(isOwnerEmailFieldKey('owner_b_1_email')).toBe(true);
+      expect(isOwnerEmailFieldKey('m231_owner_a_email')).toBe(true);
+    });
+
+    it('non riguarda gli altri campi', () => {
+      expect(isOwnerEmailFieldKey('owner_a_nome')).toBe(false);
+      expect(isOwnerEmailFieldKey('email_referente')).toBe(false);
+    });
+  });
+
+  describe('isOwnerForSection()', () => {
+    const record = {
+      data: { owner_b_email: 'mario@example.com', owner_b_1_email: 'giulia@example.com' },
+    } as any;
+    const user = (email: string) => ({ ruolo: 'cliente', email }) as any;
+
+    it('l\'owner della sotto-area può validare la sua sezione', () => {
+      expect(service.isOwnerForSection(record, user('giulia@example.com'), 'b_1', 'b')).toBe(true);
+    });
+
+    it('l\'owner dell\'area intera può validare tutte le sue sezioni', () => {
+      expect(service.isOwnerForSection(record, user('mario@example.com'), 'b_1', 'b')).toBe(true);
+      expect(service.isOwnerForSection(record, user('mario@example.com'), 'b_2', 'b')).toBe(true);
+    });
+
+    it('l\'owner di una sotto-area non può validare le altre', () => {
+      expect(service.isOwnerForSection(record, user('giulia@example.com'), 'b_2', 'b')).toBe(false);
+    });
+  });
+
+  describe('isScopeAllowed()', () => {
+    it('senza restrizioni consente tutto', () => {
+      expect(service.isScopeAllowed(null, 'b', 'b_1')).toBe(true);
+    });
+
+    it('con l\'area intera assegnata consente tutte le sue sezioni', () => {
+      expect(service.isScopeAllowed(new Set(['b']), 'b', 'b_2')).toBe(true);
+    });
+
+    it('con una sola sotto-area assegnata consente solo quella', () => {
+      const allowed = new Set(['b_1']);
+      expect(service.isScopeAllowed(allowed, 'b', 'b_1')).toBe(true);
+      expect(service.isScopeAllowed(allowed, 'b', 'b_2')).toBe(false);
+    });
+  });
+
   // ── normalizeMacroAssignments ────────────────────────────────────────────────
 
   describe('normalizeMacroAssignments()', () => {
@@ -289,6 +344,17 @@ describe('CheckupPreassessmentValidationService', () => {
       const incoming = { field_a: 'new-a' };
       const result = service.mergeAllowedFieldValues(null, incoming, fieldToMacro, new Set(['a']));
       expect(result).toMatchObject({ field_a: 'new-a' });
+    });
+
+    it('con una sotto-area assegnata salva solo i campi di quella sotto-area', () => {
+      const fieldToSection = new Map([
+        ['field_a', 'a_1'],
+        ['field_b', 'b_1'],
+      ]);
+      const existing = { field_a: 'old-a', field_b: 'old-b' };
+      const incoming = { field_a: 'new-a', field_b: 'new-b' };
+      const result = service.mergeAllowedFieldValues(existing, incoming, fieldToMacro, new Set(['b_1']), fieldToSection);
+      expect(result).toEqual({ field_a: 'old-a', field_b: 'new-b' });
     });
   });
 
@@ -405,6 +471,12 @@ describe('CheckupPreassessmentValidationService', () => {
       expect(sectionMeta.has('sec_a')).toBe(true);
       expect(fieldToMacro.get('field_a')).toBe('a');
       expect(fieldToMacro.get('field_b')).toBe('b');
+    });
+
+    it('mappa ogni campo alla sua sotto-area', async () => {
+      const { fieldToSection } = await service.getStructureMetaByModel('model-1');
+      expect(fieldToSection.get('field_a')).toBe('sec_a');
+      expect(fieldToSection.get('field_b')).toBe('sec_b');
     });
 
     it('mappa tutti i campi al loro macroId (inclusi non-required)', async () => {

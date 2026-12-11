@@ -55,6 +55,7 @@ import {
   UpdateSectionDto,
   CreateFieldDto,
   UpdateFieldDto,
+  PasteQuestionsDto,
 } from '../checkup/dto/question-management.dto';
 
 @Controller('admin/checkup')
@@ -1941,6 +1942,26 @@ export class CheckupAdminController {
   async deleteModel(@Param('id') id: string) {
     await this.questionManagementService.deleteModel(id);
     return { success: true, message: 'Modello eliminato' };
+  }
+
+  /** Quante sublicenze e clienti usano il modello (per avvisare prima di rinumerare). */
+  @Get('questions/models/:id/usage')
+  async getModelUsage(@Param('id') id: string) {
+    const sublicenses = await this.sublicenseRepository.find({ where: { modelId: id } });
+    const clients = new Set(sublicenses.map((s) => s.clientId).filter(Boolean));
+    return { sublicenze: sublicenses.length, clienti: clients.size };
+  }
+
+  /** Tutti i field_Id esistenti (unici su tutti i modelli), per proporre quelli liberi all'incolla. */
+  @Get('questions/field-ids')
+  async listAllFieldIds() {
+    return this.questionManagementService.listAllFieldIds();
+  }
+
+  /** Incolla una copia di un'area, di una sotto-area o di domande nel modello di arrivo. */
+  @Post('questions/paste')
+  async pasteQuestions(@Body() dto: PasteQuestionsDto) {
+    return this.questionManagementService.pasteItems(dto);
   }
 
   // ===== Import / Export modelli (Excel, CSV, JSON) =====
