@@ -218,7 +218,7 @@ const LoginPage: React.FC = () => {
         <div className="w-full max-w-md space-y-8">
           {/* Logo mobile */}
           <div className="lg:hidden text-center mb-8">
-            <img src="/logo_resolv.png" alt="RESOLV" className="h-14 w-14 mx-auto" />
+            <img src="/pwa-192.png" alt="RESOLV" className="h-16 w-16 mx-auto rounded-2xl shadow-md" />
             <h1 className="mt-4 text-2xl font-bold text-slate-900">
               RESOLV
             </h1>

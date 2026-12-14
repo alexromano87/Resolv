@@ -6,6 +6,9 @@ import './index.css';
 import { AuthProvider } from './contexts/AuthContext';
 import { StudioProvider } from './contexts/StudioContext';
 import { PreassessmentNavProvider } from './contexts/PreassessmentNavContext';
+import { InstallPrompt, registerServiceWorker } from './pwa';
+
+registerServiceWorker();
 
 document.addEventListener(
   'submit',
@@ -25,6 +28,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <StudioProvider>
           <PreassessmentNavProvider>
             <App />
+            <InstallPrompt />
           </PreassessmentNavProvider>
         </StudioProvider>
       </AuthProvider>

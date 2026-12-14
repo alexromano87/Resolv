@@ -254,7 +254,7 @@ export default function LoginPage() {
         <div className="w-full max-w-[420px]">
           {/* Mobile logo */}
           <div className="lg:hidden text-center mb-10">
-            <img src="/logo_resolv.png" alt="RESOLV" className="h-12 mx-auto" />
+            <img src={`${import.meta.env.BASE_URL}pwa-192.png`} alt="RESOLV" className="h-16 w-16 mx-auto rounded-2xl shadow-md" />
             <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1">
               <div className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse" />
               <span className="text-[11px] font-semibold uppercase tracking-[0.15em] text-blue-700">Governance &amp; Risk &amp; Compliance Platform</span>

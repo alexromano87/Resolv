@@ -208,3 +208,60 @@ label:has(+ div select[required])::after {
 div:has(> table) {
   overflow-x: auto !important;
 }
+
+/*
+ * Uso da telefono/tablet e come app installata (PWA).
+ */
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  /* Zone sicure (notch, barra gesti) quando l'app è a tutto schermo */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+/* Su touch, i campi di testo a 16px evitano lo zoom automatico di iOS al focus */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+/* Come app installata: niente "rimbalzo" della pagina che sembra un sito */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+}
+
+/* Su schermi stretti le righe di pulsanti vanno a capo invece di uscire dallo schermo */
+@media (max-width: 767px) {
+  div:has(> .wow-button),
+  div:has(> .wow-button-ghost) {
+    flex-wrap: wrap;
+  }
+  div:has(> .wow-button) > .wow-button,
+  div:has(> .wow-button-ghost) > .wow-button-ghost {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+/* Telefono: meno "scatole nelle scatole" — i contenitori annidati usano meno spazio */
+@media (max-width: 639px) {
+  div.mx-auto[class*='max-w-'].p-6 {
+    padding: 0.25rem !important;
+  }
+  .wow-card.p-6,
+  .wow-card.p-8 {
+    padding: 1rem !important;
+  }
+  .wow-card .display-font.text-3xl {
+    font-size: 1.5rem;
+    line-height: 2rem;
+  }
+}

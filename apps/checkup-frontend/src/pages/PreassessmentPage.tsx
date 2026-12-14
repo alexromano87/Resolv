@@ -1763,7 +1763,7 @@ export default function PreassessmentPage() {
           <span className="ml-auto text-xs font-semibold text-slate-500">Filtro attivo: {dashFilterLabel}</span>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 md:gap-4 md:grid-cols-3 lg:grid-cols-6">
           {[
             { label: 'Macro Aree', value: countedMacroAreas.length, detail: 'aree tematiche' },
             { label: 'Sezioni', value: countedSections.length, detail: `${completedSections} completate` },

@@ -1,0 +1,18 @@
+{
+  "id": "/checkup/",
+  "name": "Resolv Checkup",
+  "short_name": "Checkup",
+  "description": "Pre-assessment e profilazione aziendale tramite questionari.",
+  "lang": "it",
+  "start_url": "/checkup/",
+  "scope": "/checkup/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1431",
+  "theme_color": "#1e1b4b",
+  "icons": [
+    { "src": "/checkup/pwa-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/checkup/pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/checkup/pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

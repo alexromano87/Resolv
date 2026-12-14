@@ -7,6 +7,9 @@ import { ThemeProvider } from './theme/ThemeProvider';
 import { ToastProvider } from './components/ui/ToastProvider';
 import { AuthProvider } from './contexts/AuthContext';
 import { SettingsSync } from './components/ui/SettingsSync';
+import { InstallPrompt, registerServiceWorker } from './pwa';
+
+registerServiceWorker();
 
 document.addEventListener(
   'submit',
@@ -27,6 +30,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <AuthProvider>
             <App />
             <SettingsSync />
+            <InstallPrompt />
           </AuthProvider>
         </BrowserRouter>
       </ToastProvider>

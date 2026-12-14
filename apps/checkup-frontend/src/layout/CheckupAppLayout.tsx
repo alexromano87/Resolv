@@ -188,9 +188,10 @@ export function CheckupAppLayout({ children }: CheckupAppLayoutProps) {
   const notificationTitle = 'Notifiche';
   const showNotificationBell = isStaff || hasPersonalNotificationsArea;
 
+  // Chiude il menu (mobile) a ogni navigazione, anche tra sezioni (?section=)
   useEffect(() => {
     setSidebarOpen(false);
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     if (!user) return;
@@ -594,7 +595,7 @@ export function CheckupAppLayout({ children }: CheckupAppLayoutProps) {
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_top_left,rgba(255,255,255,0.96),transparent_55%),radial-gradient(circle_at_18%_12%,rgba(79,70,229,0.28),transparent_50%),radial-gradient(circle_at_92%_6%,rgba(242,179,107,0.2),transparent_44%),linear-gradient(135deg,#ebe8ff,#dfe6ff)] transition-colors duration-300" />
       <div className="pointer-events-none fixed inset-0 bg-[linear-gradient(120deg,rgba(10,16,32,0.06),transparent_45%)]" />
 
-      <div className="relative flex h-screen overflow-visible p-4 gap-4">
+      <div className="relative flex h-[100dvh] overflow-visible p-2 gap-2 sm:p-4 sm:gap-4">
         {sidebarOpen && (
           <div
             className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
@@ -611,7 +612,8 @@ export function CheckupAppLayout({ children }: CheckupAppLayoutProps) {
             bg-[#0f172a] bg-none
             shadow-[0_20px_60px_rgba(15,23,42,0.2)]
             transform
-            ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
+            ${sidebarOpen ? 'translate-x-0' : '-translate-x-[calc(100%+2rem)] invisible lg:visible lg:translate-x-0'}
+            max-w-[calc(100vw-2rem)]
             ${sidebarCollapsed ? 'w-20' : 'w-80'}
             lg:m-0 m-4 mt-4 mb-4
           `}
@@ -1511,8 +1513,8 @@ export function CheckupAppLayout({ children }: CheckupAppLayoutProps) {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col overflow-visible">
-          <header className="mx-6 mt-6 relative flex h-16 shrink-0 items-center justify-between rounded-2xl border border-indigo-200/60 bg-white/85 px-6 backdrop-blur transition-colors duration-300 shadow-[0_20px_60px_rgba(10,16,32,0.16)]">
-            <div className="flex items-center gap-4">
+          <header className="mx-1 mt-1 relative flex min-h-[4rem] shrink-0 items-center justify-between gap-2 rounded-2xl border border-indigo-200/60 bg-white/85 px-3 py-2 sm:mx-6 sm:mt-6 sm:px-6 backdrop-blur transition-colors duration-300 shadow-[0_20px_60px_rgba(10,16,32,0.16)]">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-4">
               <button
                 type="button"
                 className="lg:hidden flex items-center justify-center h-9 w-9 rounded-xl border border-indigo-200/70 bg-white/85 text-slate-700 hover:bg-indigo-50 hover:border-indigo-300 transition-colors"
@@ -1521,14 +1523,14 @@ export function CheckupAppLayout({ children }: CheckupAppLayoutProps) {
               >
                 <Menu size={20} />
               </button>
-              <div className="flex flex-col">
-                <div className="flex items-center gap-2 text-[11px] text-slate-400">
+              <div className="flex min-w-0 flex-col">
+                <div className="hidden sm:flex items-center gap-2 text-[11px] text-slate-400">
                   <span className="font-medium text-slate-500">Workspace</span>
                   <span className="text-slate-300">/</span>
                   <span>{pageTitle}</span>
                 </div>
                 <div className="flex flex-wrap items-baseline gap-2">
-                  <h1 className="text-xl font-semibold text-slate-900 display-font">{pageTitle}</h1>
+                  <h1 className="truncate text-base sm:text-xl font-semibold text-slate-900 display-font">{pageTitle}</h1>
                 </div>
               </div>
             </div>
@@ -1553,7 +1555,7 @@ export function CheckupAppLayout({ children }: CheckupAppLayoutProps) {
               </div>
             )}
 
-            <div className="flex items-center gap-4">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-4">
               {(location.pathname.startsWith('/checkup/utenti') || location.pathname.startsWith('/checkup/impostazioni') || location.pathname.startsWith('/checkup/amministrazione')) && (
                 <button
                   type="button"
@@ -1689,7 +1691,7 @@ export function CheckupAppLayout({ children }: CheckupAppLayoutProps) {
                 <div className="flex h-8 w-8 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-800 via-indigo-600 to-blue-500 text-[11px] font-semibold text-white">
                   {initials}
                 </div>
-                <div className="leading-tight">
+                <div className="leading-tight hidden sm:block">
                   <p className="text-[11px] font-medium text-slate-900 truncate max-w-[160px]">
                     {user?.nome} {user?.cognome}
                   </p>
@@ -1703,9 +1705,9 @@ export function CheckupAppLayout({ children }: CheckupAppLayoutProps) {
             </div>
           </header>
 
-          <main id="checkup-main-scroll" className="flex-1 overflow-y-auto px-6 pb-6 pt-5">
+          <main id="checkup-main-scroll" className="flex-1 overflow-y-auto px-1 pb-4 pt-3 sm:px-6 sm:pb-6 sm:pt-5">
             <div className="mx-auto max-w-7xl space-y-8">
-              <div className="wow-card p-5 md:p-6">
+              <div className="wow-card p-3 sm:p-5 md:p-6">
                 {children}
               </div>
             </div>

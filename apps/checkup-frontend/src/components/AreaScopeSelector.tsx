@@ -35,7 +35,7 @@ function Cell({
         type="checkbox"
         aria-label={label}
         title={title}
-        className="h-4 w-4 rounded border-slate-300 text-indigo-600 disabled:opacity-40"
+        className="h-5 w-5 sm:h-4 sm:w-4 rounded border-slate-300 text-indigo-600 disabled:opacity-40"
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
@@ -158,7 +158,7 @@ export function AreaScopeSelector({ macroAreas, assignments, owner, assignAll, d
 
   const assignedCount = macroAreas.filter(inScope).length;
   const ownerCount = macroAreas.filter((m) => oSet.has(m.code) || secs(m).some((s) => oSet.has(s.code))).length;
-  const cols = assignAll ? 'grid-cols-[1fr_4.5rem]' : 'grid-cols-[1fr_4.5rem_4.5rem]';
+  const cols = assignAll ? 'grid-cols-[1fr_3.5rem] sm:grid-cols-[1fr_4.5rem]' : 'grid-cols-[1fr_3.5rem_3.5rem] sm:grid-cols-[1fr_4.5rem_4.5rem]';
 
   return (
     <div className="space-y-2">
@@ -230,7 +230,7 @@ export function AreaScopeSelector({ macroAreas, assignments, owner, assignAll, d
                   ) : (
                     <span className="w-5 shrink-0" />
                   )}
-                  <span className={`truncate text-sm ${inScope(m) ? 'font-medium text-slate-800' : 'text-slate-600'}`} title={m.label}>
+                  <span className={`sm:truncate text-sm ${inScope(m) ? 'font-medium text-slate-800' : 'text-slate-600'}`} title={m.label}>
                     {m.label}
                   </span>
                   {hasSubs && !whole && subsAssigned > 0 && (
@@ -280,7 +280,7 @@ export function AreaScopeSelector({ macroAreas, assignments, owner, assignAll, d
                       const canOwn = ownerSubs.some((x) => x.code === s.code);
                       return (
                         <div key={s.code} className={`grid ${cols} items-center gap-2 px-3 py-1 pl-10`}>
-                          <span className={`truncate text-xs ${whole || aSet.has(s.code) ? 'text-slate-700' : 'text-slate-500'}`} title={s.title}>
+                          <span className={`sm:truncate text-xs ${whole || aSet.has(s.code) ? 'text-slate-700' : 'text-slate-500'}`} title={s.title}>
                             {s.title}
                           </span>
                           {!assignAll && (

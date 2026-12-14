@@ -94,8 +94,11 @@ docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --force-recreate 
 echo "==> Ensuring checkup-frontend build"
 docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --force-recreate checkup-frontend
 
-echo "==> Reloading nginx (pick up new frontend builds)"
-docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" exec nginx nginx -s reload 2>/dev/null || true
+echo "==> Recreating nginx (pick up new frontend builds and nginx.conf)"
+# --force-recreate (e non un semplice reload): nginx.conf e' montato come singolo file e
+# dopo un git pull il container potrebbe vedere ancora la versione precedente.
+docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --force-recreate --no-deps nginx \
+  || docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" exec nginx nginx -s reload 2>/dev/null || true
 
 if [[ "$SEED_DEMO" == "true" ]]; then
   DEMO_STUDIO_PASSWORD=$(read_env_value DEMO_STUDIO_PASSWORD)
